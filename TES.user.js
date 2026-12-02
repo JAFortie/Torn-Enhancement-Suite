@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         -Fortie- Torn Enhancement Suite
 // @namespace    https://torn.com/
-// @version      2.6.5.3
+// @version      2.7.0
 // @description  One master -Fortie- userscript with modular tools and a central settings panel.
 // @author       -Fortie-
 // @match        https://www.torn.com/*
@@ -41,8 +41,8 @@
  // Enable for troubleshooting.
         const SUITE = Object.freeze({
       name: "-Fortie- Torn Enhancement Suite",
-      version: "2.6.5.3",
-      build: "Earn Your Stripes OC support",
+      version: "2.7.0",
+      build: "Settings icon placement controls",
       storageKey: "fortie_master_suite_settings_v1",
       panelId: "fortie-master-suite-panel",
       launcherId: "fortie-master-suite-launcher",
@@ -53,6 +53,13 @@
     const DEFAULT_SETTINGS = Object.freeze({
       panel: {
         launcherVisible: true,
+        launcherLocations: {
+          sidebar: true,
+          chat: true,
+          tray: false,
+          floating: false
+        },
+        floatingCorner: "bottom-right",
         launcherPosition: {
           top: "110px",
           right: "12px"
@@ -479,8 +486,11 @@
         delete merged.modules.targetHistory;
         delete merged.modules.countryFlags;
         delete merged.modules.chainWatch;
-        merged.panel.launcherVisible = true;
-        delete merged.panel.launcherMode;
+        merged.panel.launcherVisible = merged.panel.launcherVisible !== false;
+        merged.panel.launcherLocations = {
+          ...DEFAULT_SETTINGS.panel.launcherLocations,
+          ...saved?.panel?.launcherLocations
+        };
         return merged;
       } catch {
         return clone(DEFAULT_SETTINGS);
@@ -651,7 +661,7 @@
       window.addEventListener("scroll", close, true);
     }
     function findStatusIconList() {
-      const selectors = [ 'ul[class*="statusIcons"][class*="big"]', 'ul[class*="status-icons"][class*="big"]', 'ul[class*="statusIcons"]', 'ul[class*="status-icons"]' ];
+      const selectors = [ "ul#iconTray", 'ul[class*="statusIcons"][class*="big"]', 'ul[class*="status-icons"][class*="big"]', 'ul[class*="statusIcons"]', 'ul[class*="status-icons"]' ];
       for (const selector of selectors) {
         for (const list of document.querySelectorAll(selector)) {
           if (list.isConnected && Array.from(list.children).some(item => item.querySelector?.("a"))) return list;
@@ -758,6 +768,10 @@
     }
     const TES_PDA_COG_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="var(--fortie-gold,#d8b35f)" d="M19.4 13a7.7 7.7 0 0 0 0-2l2-1.5-2-3.5-2.3 1a8 8 0 0 0-1.7-1L15 3h-4l-.4 3a8 8 0 0 0-1.7 1L6.6 6l-2 3.5 2 1.5a7.7 7.7 0 0 0 0 2l-2 1.5 2 3.5 2.3-1a8 8 0 0 0 1.7 1l.4 3h4l.4-3a8 8 0 0 0 1.7-1l2.3 1 2-3.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>';
     function ensureTesChannelSettings() {
+      if (!tesLauncherEnabled("chat")) {
+        removeTesLaunchers("[data-tes-channel-settings]");
+        return false;
+      }
       let installed = false;
       const hosts = new Set(Array.from(document.querySelectorAll("button")).filter(el => /^(Global|Trade)$/i.test(el.textContent.trim())).map(el => el.parentElement).filter(Boolean));
       for (const host of hosts) {
@@ -808,6 +822,10 @@
     function ensureTesPdaSettings() {
       if (!isTesPdaApp()) return false;
       const chat = ensureTesChannelSettings();
+      if (!tesLauncherEnabled("sidebar")) {
+        removeTesLaunchers("[data-tes-settings-pda],#tes-pda-chat-settings");
+        return chat;
+      }
       let sidebar = false;
       document.getElementById("tes-pda-chat-settings")?.remove();
       const areas = document.querySelector('#fly-out-panel [class*="areasMobile"]');
@@ -851,7 +869,7 @@
       const check = () => {
         tesPdaCogRefreshTimer = null;
         try {
-          ensureTesPdaSettings();
+          createLauncher();
         } catch (error) {
           document.documentElement.dataset.tesPdaSettingsError = String(error?.message || error).slice(0, 160);
           console.error("[T.E.S] PDA Settings installer error", error);
@@ -877,6 +895,10 @@
       check();
     }
     function ensureTesAreasSettings() {
+      if (!tesLauncherEnabled("sidebar")) {
+        removeTesLaunchers("[data-tes-settings-nav]");
+        return false;
+      }
       if (isTesPdaApp()) return false;
       let desktopEntry = false;
       for (const areas of document.querySelectorAll('[class*="areas___"]')) {
@@ -932,17 +954,67 @@
       style.textContent = "@media (min-width:821px){ul[data-tes-compact-tray]{display:grid!important;grid-template-columns:repeat(7,minmax(17px,1fr))!important;column-gap:0!important;row-gap:8px!important}ul[data-tes-compact-tray]>li{box-sizing:border-box!important;width:17px!important;min-width:17px!important;max-width:17px!important;height:17px!important;min-height:17px!important;max-height:17px!important;margin:0!important;padding:0!important;float:none!important;justify-self:center!important;align-self:center!important}}";
       document.head.append(style);
     }
+    function tesLauncherEnabled(location) {
+      return state.settings.panel?.launcherVisible !== false && state.settings.panel?.launcherLocations?.[location] !== false && (location === "sidebar" || location === "chat" || state.settings.panel?.launcherLocations?.[location] === true);
+    }
+    function removeTesLaunchers(selector) {
+      document.querySelectorAll(selector).forEach(el => el.remove());
+    }
+    function ensureTesExtraLauncher(location) {
+      const tray = location === "tray";
+      const id = tray ? SUITE.launcherItemId : "tes-floating-settings";
+      if (!tesLauncherEnabled(location)) {
+        document.getElementById(id)?.remove();
+        return false;
+      }
+      const host = tray ? findStatusIconList() : document.body;
+      if (!host) return false;
+      let row = document.getElementById(id);
+      if (!row) {
+        row = document.createElement(tray ? "li" : "div");
+        row.id = id;
+        row.dataset.fortieSuiteVersion = SUITE.version;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.title = "T.E.S. Settings";
+        button.setAttribute("aria-label", "Open T.E.S. Settings");
+        button.innerHTML = TES_PDA_COG_SVG;
+        button.style.cssText = "display:flex;align-items:center;justify-content:center;padding:0;border:0;background:transparent;color:var(--fortie-gold,#d8b35f);cursor:pointer;width:100%;height:100%";
+        button.querySelector("svg")?.setAttribute("width", tray ? "17" : "22");
+        button.querySelector("svg")?.setAttribute("height", tray ? "17" : "22");
+        button.addEventListener("click", event => {
+          event.preventDefault();
+          event.stopPropagation();
+          openSettingsPanel();
+        });
+        row.append(button);
+      }
+      if (row.parentElement !== host) host.append(row);
+      const corner = [ "top-left", "top-right", "bottom-left", "bottom-right" ].includes(state.settings.panel.floatingCorner) ? state.settings.panel.floatingCorner : "bottom-right";
+      const style = tray ? "list-style:none;width:17px;height:17px;padding:0;margin:0;" : `position:fixed;z-index:999990;width:40px;height:40px;${corner.startsWith("top") ? "top" : "bottom"}:16px;${corner.endsWith("left") ? "left" : "right"}:16px;border:1px solid var(--fortie-border,#39404b);border-radius:8px;background:var(--fortie-panel,#191d23);`;
+      if (row.getAttribute("style") !== style) row.setAttribute("style", style);
+      return true;
+    }
     function createLauncher() {
-      document.getElementById(SUITE.launcherItemId)?.remove();
       const channelSettings = ensureTesChannelSettings();
-      if (isTesPdaApp()) return ensureTesPdaSettings() || channelSettings;
-      const sidebarSettings = ensureTesAreasSettings();
-      const legacySettings = sidebarSettings ? (document.querySelectorAll("[data-tes-legacy-settings]").forEach(el => el.remove()), 
-      false) : ensureTesLegacySettings();
-      styleTesStatusTray(findStatusIconList());
-      return sidebarSettings || legacySettings || channelSettings;
+      let sidebarSettings = false;
+      if (isTesPdaApp()) {
+        sidebarSettings = ensureTesPdaSettings();
+      } else {
+        sidebarSettings = ensureTesAreasSettings();
+        if (sidebarSettings) removeTesLaunchers("[data-tes-legacy-settings]"); else sidebarSettings = ensureTesLegacySettings();
+      }
+      const bar = findStatusIconList();
+      styleTesStatusTray(bar);
+      const tray = ensureTesExtraLauncher("tray");
+      const floating = ensureTesExtraLauncher("floating");
+      return channelSettings || sidebarSettings || tray || floating;
     }
     function ensureTesLegacySettings() {
+      if (!tesLauncherEnabled("sidebar")) {
+        removeTesLaunchers("[data-tes-legacy-settings]");
+        return false;
+      }
       const visible = el => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).display !== "none";
       const roots = Array.from(document.querySelectorAll("#sidebarroot,#sidebar,#sidebarRoot,.sidebar")).filter(visible);
       for (const root of roots) {
@@ -997,9 +1069,7 @@
       });
       clearInterval(state.launcherRepairTimer);
       state.launcherRepairTimer = setInterval(() => {
-        if (state.settings.panel.launcherVisible && !document.getElementById(SUITE.launcherItemId)) {
-          createLauncher();
-        }
+        createLauncher();
       }, 3e3);
       createLauncher();
     }
@@ -1074,7 +1144,7 @@
         (groups[module.category] ||= []).push(module);
         return groups;
       }, {});
-      overlay.innerHTML = `\n      <div class="fortie-suite-window" role="dialog" aria-modal="true" aria-label="${escapeHtml(SUITE.name)} settings">\n        <div class="fortie-suite-header">\n          <div>\n            <div class="fortie-suite-kicker">-Fortie- Torn Enhancement Suite</div>\n            <div class="fortie-suite-title">T.E.S. <span class="fortie-title-light">Master Control</span></div>\n            <div class="fortie-suite-subtitle">\n              Your tools. Your setup.\n            </div>\n          </div>\n          <button class="fortie-suite-close" type="button" aria-label="Close">×</button>\n        </div>\n        <div class="fortie-settings-layout"><nav class="fortie-settings-nav" aria-label="Settings categories"><div class="fortie-nav-label">MODULES</div>${[ "All modules", ...Object.keys(grouped), "General" ].map(category => `<button type="button" data-master-category="${escapeHtml(category)}"><span>${escapeHtml(category)}</span><small>${category === "General" ? "" : category === "All modules" ? MODULES.length : grouped[category].length}</small></button>`).join("")}<div class="fortie-nav-note">Enable only the tools you use.</div></nav><div class="fortie-settings-main"><div class="fortie-suite-search"><input type="search" data-master-search aria-label="Find a module" placeholder="Find a module or category" value="${escapeHtml(masterSettingsQuery)}"><span data-master-results></span></div><div class="fortie-suite-content"><div class="fortie-view-heading"><div><h2 data-master-heading>All modules</h2><p data-master-description>Choose your tools. Switches save immediately.</p></div><span class="fortie-save-state">Auto-save on</span></div><p class="fortie-search-empty" hidden>No modules match your search. Try a name or category.</p><div data-master-general hidden>\n          <section class="fortie-api-block">\n            <div class="fortie-api-title">Shared Torn API Key</div>\n            <div class="fortie-api-desc">\n              Stored only in this browser. It is never included in exported suite settings.\n            </div>\n            <div class="fortie-api-row">\n              <input\n                class="fortie-api-input"\n                id="fortie-suite-api-key"\n                type="password"\n                value="${escapeHtml(state.settings.api?.key || "")}"\n                placeholder="Enter your Torn API key"\n                autocomplete="off"\n                spellcheck="false"\n              >\n              <button\n                class="fortie-suite-btn fortie-api-save"\n                type="button"\n                data-action="save-api"\n              >\n                Save Key\n              </button>\n            </div>\n          </section>\n          <section class="fortie-api-block">\n            <div class="fortie-api-title">Suite accent colour</div>\n            <div class="fortie-api-desc">Choose the colour used for gold highlights, buttons and outlines throughout T.E.S. Changes save immediately. Button text contrast adjusts automatically.</div>\n            <div class="fortie-accent-row" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;flex-wrap:wrap">\n              <input id="fortie-suite-accent" type="color" aria-label="Suite accent colour" value="${escapeHtml(state.settings.appearance?.accent || "#d8b35f")}" style="width:64px;height:40px;padding:3px;background:var(--fortie-panel);border:1px solid var(--fortie-border);border-radius:6px;cursor:pointer">\n              <button class="fortie-suite-btn" type="button" data-action="reset-accent" style="position:static;float:none;flex:0 0 auto;width:auto;min-width:120px;white-space:nowrap;min-height:40px">Reset to Gold</button>\n            </div>\n          </section>\n<details class="fortie-bulk-actions"><summary>Backup &amp; bulk actions</summary><p>Export your setup, restore a backup or change multiple modules.</p>        <div class="fortie-suite-toolbar">\n          <button class="fortie-suite-btn" type="button" data-action="enable-ready">Enable Ready Modules</button>\n          <button class="fortie-suite-btn" type="button" data-action="oc-only">OC only</button><button class="fortie-suite-btn" type="button" data-action="disable-all">Disable All</button>\n          <button class="fortie-suite-btn" type="button" data-action="export">Export Settings</button>\n          <button class="fortie-suite-btn" type="button" data-action="import">Import Settings</button>\n          <button class="fortie-suite-btn fortie-danger" type="button" data-action="reset">Reset Suite</button>\n        </div>\n</details></div>                    ${Object.entries(grouped).map(([category, modules]) => `\n            <section class="fortie-category" data-category="${escapeHtml(category)}">\n              <div class="fortie-category-title"><span>${escapeHtml(category)}</span><span class="fortie-category-count">${modules.filter(module => module.ready && state.settings.modules[module.id]).length} / ${modules.length} enabled</span></div>\n              ${modules.map(module => {
+      overlay.innerHTML = `\n      <div class="fortie-suite-window" role="dialog" aria-modal="true" aria-label="${escapeHtml(SUITE.name)} settings">\n        <div class="fortie-suite-header">\n          <div>\n            <div class="fortie-suite-kicker">-Fortie- Torn Enhancement Suite</div>\n            <div class="fortie-suite-title">T.E.S. <span class="fortie-title-light">Master Control</span></div>\n            <div class="fortie-suite-subtitle">\n              Your tools. Your setup.\n            </div>\n          </div>\n          <button class="fortie-suite-close" type="button" aria-label="Close">×</button>\n        </div>\n        <div class="fortie-settings-layout"><nav class="fortie-settings-nav" aria-label="Settings categories"><div class="fortie-nav-label">MODULES</div>${[ "All modules", ...Object.keys(grouped), "General" ].map(category => `<button type="button" data-master-category="${escapeHtml(category)}"><span>${escapeHtml(category)}</span><small>${category === "General" ? "" : category === "All modules" ? MODULES.length : grouped[category].length}</small></button>`).join("")}<div class="fortie-nav-note">Enable only the tools you use.</div></nav><div class="fortie-settings-main"><div class="fortie-suite-search"><input type="search" data-master-search aria-label="Find a module" placeholder="Find a module or category" value="${escapeHtml(masterSettingsQuery)}"><span data-master-results></span></div><div class="fortie-suite-content"><div class="fortie-view-heading"><div><h2 data-master-heading>All modules</h2><p data-master-description>Choose your tools. Switches save immediately.</p></div><span class="fortie-save-state">Auto-save on</span></div><p class="fortie-search-empty" hidden>No modules match your search. Try a name or category.</p><div data-master-general hidden>\n          <section class="fortie-api-block">\n            <div class="fortie-api-title">Shared Torn API Key</div>\n            <div class="fortie-api-desc">\n              Stored only in this browser. It is never included in exported suite settings.\n            </div>\n            <div class="fortie-api-row">\n              <input\n                class="fortie-api-input"\n                id="fortie-suite-api-key"\n                type="password"\n                value="${escapeHtml(state.settings.api?.key || "")}"\n                placeholder="Enter your Torn API key"\n                autocomplete="off"\n                spellcheck="false"\n              >\n              <button\n                class="fortie-suite-btn fortie-api-save"\n                type="button"\n                data-action="save-api"\n              >\n                Save Key\n              </button>\n            </div>\n          </section>\n          <section class="fortie-api-block">\n            <div class="fortie-api-title">Suite accent colour</div>\n            <div class="fortie-api-desc">Choose the colour used for gold highlights, buttons and outlines throughout T.E.S. Changes save immediately. Button text contrast adjusts automatically.</div>\n            <div class="fortie-accent-row" style="display:flex;align-items:center;justify-content:flex-start;gap:12px;flex-wrap:wrap">\n              <input id="fortie-suite-accent" type="color" aria-label="Suite accent colour" value="${escapeHtml(state.settings.appearance?.accent || "#d8b35f")}" style="width:64px;height:40px;padding:3px;background:var(--fortie-panel);border:1px solid var(--fortie-border);border-radius:6px;cursor:pointer">\n              <button class="fortie-suite-btn" type="button" data-action="reset-accent" style="position:static;float:none;flex:0 0 auto;width:auto;min-width:120px;white-space:nowrap;min-height:40px">Reset to Gold</button>\n            </div>\n          </section>\n<section class="fortie-api-block"><div class="fortie-api-title">Settings icon</div><div class="fortie-api-desc">Choose where T.E.S. Settings appears. Changes save immediately. Alt + F opens settings even when icons are hidden.</div>\n${[ [ "visible", "Show settings icons" ], [ "sidebar", "Sidebar (desktop and PDA)" ], [ "chat", "Chat controls (Global / Trade)" ], [ "tray", "Status-icon tray" ], [ "floating", "Floating button" ] ].map(([key, label]) => `<label style="display:flex;align-items:center;gap:10px;padding:8px 0;min-height:32px"><input type="checkbox" data-tes-launcher-option="${key}" ${(key === "visible" ? state.settings.panel.launcherVisible !== false : tesLauncherEnabled(key)) ? "checked" : ""} style="accent-color:var(--fortie-gold)"><span>${label}</span></label>`).join("")}\n<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">Floating position <select data-tes-floating-corner class="fortie-suite-btn">${[ "top-left", "top-right", "bottom-left", "bottom-right" ].map(c => `<option value="${c}" ${c === (state.settings.panel.floatingCorner || "bottom-right") ? "selected" : ""}>${c.replace("-", " ")}</option>`).join("")}</select></label></section>\n<details class="fortie-bulk-actions"><summary>Backup &amp; bulk actions</summary><p>Export your setup, restore a backup or change multiple modules.</p>        <div class="fortie-suite-toolbar">\n          <button class="fortie-suite-btn" type="button" data-action="enable-ready">Enable Ready Modules</button>\n          <button class="fortie-suite-btn" type="button" data-action="oc-only">OC only</button><button class="fortie-suite-btn" type="button" data-action="disable-all">Disable All</button>\n          <button class="fortie-suite-btn" type="button" data-action="export">Export Settings</button>\n          <button class="fortie-suite-btn" type="button" data-action="import">Import Settings</button>\n          <button class="fortie-suite-btn fortie-danger" type="button" data-action="reset">Reset Suite</button>\n        </div>\n</details></div>                    ${Object.entries(grouped).map(([category, modules]) => `\n            <section class="fortie-category" data-category="${escapeHtml(category)}">\n              <div class="fortie-category-title"><span>${escapeHtml(category)}</span><span class="fortie-category-count">${modules.filter(module => module.ready && state.settings.modules[module.id]).length} / ${modules.length} enabled</span></div>\n              ${modules.map(module => {
         const enabled = Boolean(state.settings.modules[module.id]);
         return `\n                  <div class="fortie-module-row">\n                    <div class="fortie-module-main">\n                      <div class="fortie-module-name-line">\n                        <span class="fortie-module-name">${escapeHtml(module.name)}</span>\n                        <span class="fortie-badge ${module.ready ? "fortie-badge-ready" : "fortie-badge-pending"}">\n                          ${module.ready ? "Ready" : "Coming Soon"}\n                        </span>\n                      </div>\n                      <div class="fortie-module-desc">${escapeHtml(module.description)}</div>\n                      ${module.warning ? `\n                        <div class="fortie-module-warning">\n                          ${escapeHtml(module.warning)}\n                        </div>\n                      ` : ""}\n                    </div>\n                    <div class="fortie-module-controls">\n                      ${[ "companyManagement", "ocOperations", "medAdvisor", "targetAlerts", "factionMemberView", "mugTargetTracker", "bloodBagReminder", "odInsurance" ].includes(module.id) ? `\n                        <button\n                          class="fortie-module-settings-btn"\n                          type="button"\n                          data-module-settings="${escapeHtml(module.id)}"\n                          title="Open ${escapeHtml(module.name)} settings"\n                          ${enabled && module.ready ? "" : "disabled"}\n                        >\n                          Settings\n                        </button>\n                      ` : ""}\n                      <button\n                        class="fortie-switch"\n                        type="button"\n                        role="switch"\n                        aria-checked="${enabled && module.ready ? "true" : "false"}"\n                        aria-label="Toggle ${escapeHtml(module.name)}"\n                        data-module-toggle="${escapeHtml(module.id)}"\n                        title="${module.ready ? `Toggle ${escapeHtml(module.name)}` : "Module has not been integrated yet"}"\n                        ${module.ready ? "" : "disabled"}\n                      ></button>\n                    </div>\n                  </div>\n                `;
       }).join("")}\n            </section>\n          `).join("")}\n        </div>\n        </div></div><div class="fortie-suite-footer">\n          <span>Active build: v${escapeHtml(SUITE.version)} · ${escapeHtml(SUITE.build)}</span>\n          <span>Alt + F to open settings</span>\n        </div>\n      </div>\n    `;
@@ -1094,6 +1164,28 @@
       });
     }
     function bindSettingsPanelEvents(overlay) {
+      overlay.querySelectorAll("[data-tes-launcher-option]").forEach(input => {
+        const key = input.dataset.tesLauncherOption;
+        if (key !== "visible") input.checked = state.settings.panel.launcherLocations?.[key] ?? (key === "sidebar" || key === "chat");
+        input.addEventListener("change", () => {
+          if (key === "visible") state.settings.panel.launcherVisible = input.checked; else {
+            state.settings.panel.launcherLocations ||= {
+              sidebar: true,
+              chat: true,
+              tray: false,
+              floating: false
+            };
+            state.settings.panel.launcherLocations[key] = input.checked;
+          }
+          saveSettings();
+          createLauncher();
+        });
+      });
+      overlay.querySelector("[data-tes-floating-corner]")?.addEventListener("change", event => {
+        state.settings.panel.floatingCorner = event.target.value;
+        saveSettings();
+        createLauncher();
+      });
       overlay.querySelector('[data-action="oc-only"]')?.addEventListener("click", () => {
         for (const module of MODULES) state.settings.modules[module.id] = module.id === "ocOperations";
         saveSettings();
