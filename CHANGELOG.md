@@ -1,10 +1,18 @@
 # Release notes
 
+## 2.7.1
+
+- Release the PDA smart-quote parsing fix and personal status-icon placement fix previously supplied in the corrected 2.7.0 package.
+- Updated userscript metadata and the internal suite version to 2.7.1. All existing features and fixes are retained.
+
 ## 2.7.0
+
+- Escape smart quote characters in source to prevent Torn PDA quote normalization from breaking parsing (Unexpected identifier s). Displayed text is preserved.
+
+- Restrict personal status icons to the sidebar/topbar trays; prevent Blood Bag Reminder and Target Intelligence from mounting on employee rows. Medical Advisor and Prayer Reminder now use the same scoped lookup. Remove stale misplaced icons when the tray is checked.
 
 - Updated the userscript and internal suite version to 2.7.0.
 - Includes the cumulative 2.6.5.3 features and fixes, including restored settings-icon placement controls.
-- No feature or behaviour changes in this version bump.
 
 ## 2.6.5.3 — cumulative build
 

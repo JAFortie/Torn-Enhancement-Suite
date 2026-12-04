@@ -1,6 +1,6 @@
 # -Fortie- Torn Enhancement Suite
 
-T.E.S. v2.7.0 combines configurable company, faction, organised crime, racing, item information, reminders and target-alert tools for Torn.
+T.E.S. v2.7.1 combines configurable company, faction, organised crime, racing, item information, reminders and target-alert tools for Torn.
 
 ## Installation
 
@@ -27,7 +27,7 @@ External features use Torn's API, Torn Probability role weights and user-request
 
 Run `python3 scripts/configure-release.py OWNER/REPOSITORY` to configure the main-branch install/update URLs and generate `TES.meta.js`. Upload the complete folder contents to that repository. Do not rename the main branch without regenerating these links.
 
-For releases, edit `src/TES.source.js`, update both version fields when authorised, run the configuration command, run `node --check TES.user.js`, and publish `TES.user.js` and `TES.meta.js` together. Archive releases with matching version tags. Automatic manager updates need increasing versions; this release uses 2.7.0. Users moving from another host should install the GitHub build once to adopt its update URLs.
+For releases, edit `src/TES.source.js`, update both version fields when authorised, run the configuration command, run `node --check TES.user.js`, and publish `TES.user.js` and `TES.meta.js` together. Archive releases with matching version tags. Automatic manager updates need increasing versions; this release uses 2.7.1. Users moving from another host should install the GitHub build once to adopt its update URLs.
 
 ## Source and validation
 
