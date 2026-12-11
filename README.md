@@ -1,6 +1,6 @@
 # -Fortie- Torn Enhancement Suite
 
-T.E.S. v2.7.1 combines configurable company, faction, organised crime, racing, item information, reminders and target-alert tools for Torn.
+T.E.S. v2.7.2 combines configurable company, faction, organised crime, racing, item information, reminders and target-alert tools for Torn.
 
 ## Installation
 

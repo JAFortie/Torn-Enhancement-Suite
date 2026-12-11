@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         -Fortie- Torn Enhancement Suite
 // @namespace    https://torn.com/
-// @version      2.7.1
+// @version      2.7.2
 // @description  One master -Fortie- userscript with modular tools and a central settings panel.
 // @author       -Fortie-
 // @match        https://www.torn.com/*
@@ -41,7 +41,7 @@
  // Enable for troubleshooting.
         const SUITE = Object.freeze({
       name: "-Fortie- Torn Enhancement Suite",
-      version: "2.7.1",
+      version: "2.7.2",
       build: "Settings icon placement controls",
       storageKey: "fortie_master_suite_settings_v1",
       panelId: "fortie-master-suite-panel",
@@ -1515,7 +1515,7 @@
         394: "Brick",
         1353: "Megaphone",
         70: "Polymorphic Virus",
-        71: "Armored Virus",
+        71: "Tunneling Virus",
         73: "Stealth Virus",
         103: "Firewalk Virus",
         159: "Bolt Cutters",
@@ -5675,6 +5675,8 @@
       const DEFAULT_SUITABILITY = 65;
       const MAYBE_RANGE = 5;
       let weightData = {};
+      let weightRequestPending = false;
+      let lastWeightRequest = 0;
       let scanTimer = null;
       let observer = null;
       let weightRetryTimers = [];
@@ -5802,6 +5804,9 @@
         });
       }
       async function loadWeights(isRetry = false) {
+        if (weightRequestPending || (isRetry && Date.now() - lastWeightRequest < 2500)) return;
+        weightRequestPending = true;
+        lastWeightRequest = Date.now();
         const hadCachedData = loadCachedData();
         if (hadCachedData) {
           scanPage();
@@ -5813,6 +5818,7 @@
           if (!isWeightDataset(downloaded)) {
             throw new Error("Role weight endpoint returned an empty dataset");
           }
+          if (!moduleActive) return;
           weightData = downloaded;
           saveCachedData(weightData);
           clearWeightRetries();
@@ -5820,9 +5826,11 @@
           log(`Role weights loaded for ${Object.keys(weightData).length} organized crimes`);
         } catch (error) {
           console.error(`[${SCRIPT}] Failed to refresh role weights:`, error);
-          if (!isWeightDataset(weightData) && !isRetry) {
+          if (moduleActive && !isWeightDataset(weightData) && !isRetry) {
             scheduleWeightRetries();
           }
+        } finally {
+          weightRequestPending = false;
         }
       }
       function getOCName(ocRoot) {
@@ -5831,9 +5839,12 @@
         return title.textContent.replace(/\s+/g, " ").trim();
       }
       function getRoleName(roleRoot) {
-        const title = q('[class^="title___"]', roleRoot) || q('[class*="title"]', roleRoot);
+        const header = q('[class*="slotHeader"]', roleRoot) || roleRoot;
+        const title = q('[class*="title"]', header);
         if (!title) return null;
-        return title.textContent.replace(/\s+/g, " ").trim();
+        const copy = title.cloneNode(true);
+        copy.querySelectorAll('[class*="successChance"], .fortie-oc-weight-row').forEach(el => el.remove());
+        return copy.textContent.replace(/\s+/g, " ").trim();
       }
       function getSuccessValue(roleRoot) {
         const chance = q('[class*="successChance"]', roleRoot);
@@ -6013,12 +6024,38 @@
         queueScan();
       }
       function findOCRoots() {
-        return qa('div[class^="wrapper___"][data-oc-id], div[class*="wrapper"][data-oc-id]');
+        const roots = new Set();
+        qa('[class*="panelTitle"]').forEach(title => {
+          // Use native card contents instead of hashed wrapper names or an optional OC ID.
+          let card = title.parentElement;
+          while (card && card !== document.body) {
+            if (card.querySelector('[class*="slotBody"]')) {
+              if (card.querySelectorAll('[class*="panelTitle"]').length === 1) roots.add(card);
+              break;
+            }
+            card = card.parentElement;
+          }
+        });
+        qa('[data-oc-id]').forEach(card => {
+          if (getOCName(card) && card.querySelector('[class*="slotBody"]') &&
+              ![...roots].some(root => card.contains(root) || root.contains(card))) roots.add(card);
+        });
+        return [...roots];
       }
       function findRoleBlocks(ocRoot) {
-        const directRoles = qa('[class^="contentLayer___"] > [class^="wrapper___"] > [class^="wrapper___"]', ocRoot);
-        if (directRoles.length) return directRoles;
-        return qa('[class*="contentLayer"] [class*="wrapper"] [class*="wrapper"]', ocRoot).filter(el => getRoleName(el));
+        const roles = new Set();
+        qa('[class*="slotBody"]', ocRoot).forEach(body => {
+          let role = body.parentElement;
+          while (role && role !== ocRoot) {
+            if (role.querySelectorAll('[class*="slotBody"]').length !== 1) break;
+            if (role.querySelector('[class*="slotHeader"]') && getRoleName(role)) {
+              roles.add(role);
+              break;
+            }
+            role = role.parentElement;
+          }
+        });
+        return [...roles];
       }
       function colourSuccessChance(roleRoot) {
         const value = getSuccessValue(roleRoot);
@@ -6030,7 +6067,7 @@
       function addWeightRow(roleRoot, weight, isTopWeight, maxWeight, successValue, priority) {
         const slotBody = q('[class*="slotBody"]', roleRoot);
         if (!slotBody) return;
-        let row = q(":scope > .fortie-oc-weight-row", roleRoot);
+        let row = q(".fortie-oc-weight-row", roleRoot);
         const successTier = getSuccessTier(successValue);
         const weightTier = getWeightTier(weight);
         const suitability = getSuitabilityState(successValue, priority);
@@ -6142,35 +6179,29 @@
         const ocName = getOCName(ocRoot);
         if (!ocName) return;
         const ocWeights = weightData[normalize(ocName)];
-        const isEarnYourStripes = normalize(ocName) === "earnyourstripes";
-        const stripeRoles = [ "picklock", "muscle", "catburglar", "hunter" ];
-        if (isEarnYourStripes && (!ocWeights || stripeRoles.some(role => !Number.isFinite(ocWeights[role])))) {
+        const roles = findRoleBlocks(ocRoot);
+        if (!roles.length) return;
+        const roleItems = roles.map(role => ({
+          role,
+          weight: ocWeights?.[normalize(getRoleName(role))],
+          successValue: getSuccessValue(role)
+        }));
+        if (roleItems.some(item => !Number.isFinite(item.weight))) {
+          // Never present a partial team calculation as the full crime estimate.
+          ocRoot.querySelectorAll(".fortie-oc-weight-row, .fortie-oc-predicted-success").forEach(el => el.remove());
+          roles.forEach(role => role.classList.remove("fortie-oc-critical-role", "fortie-oc-success-high", "fortie-oc-success-mid", "fortie-oc-success-low"));
+          renderedOcWeights.delete(ocRoot);
           let pending = ocRoot.querySelector("[data-tes-weights-pending]");
           if (!pending) {
             pending = document.createElement("div");
             pending.setAttribute("data-tes-weights-pending", "1");
             pending.style.cssText = "padding:5px 8px;font:12px/1.4 Arial,sans-serif;color:var(--fortie-muted,#a3aab5)";
-            pending.textContent = "Role weights pending — weighted success estimate unavailable.";
+            pending.textContent = "Role weights unavailable - suitability and weighted success cannot be calculated yet.";
             ocRoot.append(pending);
           }
           return;
         }
         ocRoot.querySelector("[data-tes-weights-pending]")?.remove();
-        if (!ocWeights) return;
-        const roles = findRoleBlocks(ocRoot);
-        const roleItems = [];
-        roles.forEach(role => {
-          const roleName = getRoleName(role);
-          if (!roleName) return;
-          const weight = ocWeights[normalize(roleName)];
-          if (!Number.isFinite(weight)) return;
-          roleItems.push({
-            role: role,
-            weight: weight,
-            successValue: getSuccessValue(role)
-          });
-        });
-        if (!roleItems.length) return;
         const signature = JSON.stringify([ ocName, getSuitabilityThreshold(), roleItems.map(item => [ getRoleName(item.role), item.weight, item.successValue ]) ]);
         const previous = renderedOcWeights.get(ocRoot);
         if (previous?.signature === signature && previous.roles.length === roleItems.length && roleItems.every((item, i) => previous.roles[i] === item.role && item.role.querySelector(".fortie-oc-weight-row")) && ocRoot.querySelector(".fortie-oc-predicted-success")) return;
@@ -6222,13 +6253,9 @@
           if (!moduleActive || !isOcIntelligencePage()) return;
           const roots = findOCRoots();
           if (!roots.length) return;
-          const hasRenderedWeights = roots.some(root => root.querySelector(".fortie-oc-weight-row"));
-          if (!hasRenderedWeights) {
-            if (!isWeightDataset(weightData)) {
-              loadWeights(true);
-            }
-            scanPage();
-          }
+          if (!isWeightDataset(weightData) && Date.now() - lastWeightRequest >= 60000) loadWeights(true);
+          // Reconcile every card: one rendered crime must not hide failures on others.
+          scanPage();
         }, 1200);
       }
       function init() {

@@ -1,6 +1,16 @@
 # Release notes
 
+## 2.7.2
+
+- Release the OC card rendering and Tunneling Virus warning fixes from the revised 2.7.1 package.
+- Update userscript metadata and the internal suite version to 2.7.2; retain existing settings, features and storage keys.
+
 ## 2.7.1
+
+- Detect OC cards and role slots without depending on hashed wrapper names or fixed nesting. Restore missing role indicators on page updates, including numbered roles.
+- Show an unavailable message when role weights are incomplete; suppress partial team estimates and deduplicate weight requests.
+
+- Correct the OC warning name for item 71 to Tunneling Virus (Sneaky Git Grab, Hacker). The item ID was already correct; the warning previously said Armored Virus.
 
 - Release the PDA smart-quote parsing fix and personal status-icon placement fix previously supplied in the corrected 2.7.0 package.
 - Updated userscript metadata and the internal suite version to 2.7.1. All existing features and fixes are retained.
