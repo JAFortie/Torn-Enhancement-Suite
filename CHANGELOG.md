@@ -1,5 +1,10 @@
 # Release notes
 
+## 2.7.3
+
+- The missing-item alert now checks the current slot and role before saved scans. Sneaky Git Grab's Hacker requires Tunneling Virus (#71).
+- If the required item cannot be identified, the alert says "Check role in Torn" instead of guessing from nearby text.
+
 ## 2.7.2
 
 - Release the OC card rendering and Tunneling Virus warning fixes from the revised 2.7.1 package.

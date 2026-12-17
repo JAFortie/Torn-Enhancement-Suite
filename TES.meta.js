@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         -Fortie- Torn Enhancement Suite
 // @namespace    https://torn.com/
-// @version      2.7.2
+// @version      2.7.3
 // @description  One master -Fortie- userscript with modular tools and a central settings panel.
 // @author       -Fortie-
 // @match        https://www.torn.com/*

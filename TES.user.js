@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         -Fortie- Torn Enhancement Suite
 // @namespace    https://torn.com/
-// @version      2.7.2
+// @version      2.7.3
 // @description  One master -Fortie- userscript with modular tools and a central settings panel.
 // @author       -Fortie-
 // @match        https://www.torn.com/*
@@ -41,7 +41,7 @@
  // Enable for troubleshooting.
         const SUITE = Object.freeze({
       name: "-Fortie- Torn Enhancement Suite",
-      version: "2.7.2",
+      version: "2.7.3",
       build: "Settings icon placement controls",
       storageKey: "fortie_master_suite_settings_v1",
       panelId: "fortie-master-suite-panel",
@@ -1599,6 +1599,11 @@
         1353: [ {
           oc: "Disorderly Conduct",
           role: "Looter"
+        } ],
+        71: [ {
+          oc: "Sneaky Git Grab",
+          role: "Hacker",
+          note: "used up"
         } ],
         70: [ {
           oc: "Counter Offer",
@@ -4483,15 +4488,49 @@
         }
         return false;
       }
-      function textExcluding(el, excludeEl) {
-        let out = "";
-        for (const node of el.childNodes) {
-          if (node === excludeEl || excludeEl?.contains(node)) continue;
-          out += node.nodeType === Node.TEXT_NODE ? node.textContent : node.nodeType === Node.ELEMENT_NODE ? textExcluding(node, excludeEl) : "";
+      function missingRoleRoot(svg) {
+        for (let node = svg.parentElement; node && node !== document.body; node = node.parentElement) {
+          const bodies = node.querySelectorAll('[class*="slotBody"]');
+          if (bodies.length > 1) break;
+          if (bodies.length && node.querySelector('[class*="slotHeader"]')) return node;
         }
-        return out.trim();
+        return null;
+      }
+      function resolveMissingRoleItem(slot, xid, scans) {
+        const key = value => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+        const header = slot.querySelector('[class*="slotHeader"]');
+        const label = (header?.querySelector('[class*="title"],[class*="roleName"]') || header)?.cloneNode(true);
+        label?.querySelectorAll('[class*="successChance"],svg').forEach(el => el.remove());
+        const role = key(label?.textContent);
+        let crime = "";
+        for (let node = slot.parentElement; node && node !== document.body; node = node.parentElement) {
+          const titles = node.querySelectorAll('[class*="panelTitle"],[class*="crimeName"],[class*="scenarioName"],[class*="crimeTitle"],[class*="scenarioTitle"]');
+          if (titles.length) {
+            if (titles.length === 1) crime = key(titles[0].textContent);
+            break;
+          }
+          if (node.hasAttribute("data-oc-id")) break;
+        }
+        // A member can change roles between scans. Resolve the visible slot first.
+        const direct = directSlotItemId(slot);
+        if (direct) return direct;
+        const savedCrime = key(scans.crimeByUser[xid]), savedRole = key(scans.roleByUser[xid]);
+        const matches = (!crime || !savedCrime || savedCrime === crime) && (!role || !savedRole || savedRole === role);
+        const current = matches && scans.requirementsKnownByUser[xid];
+        const name = crime || (current && savedCrime), job = role || (current && savedRole);
+        if (name && job) {
+          const ids = Object.keys(OC_ITEM_USAGE).filter(id => OC_ITEM_USAGE[id].some(use => key(use.oc) === name && key(use.role) === job));
+          if (ids.length === 1) return ids[0];
+        }
+        if (matches) {
+          for (const ids of [scans.missingByUser[xid], scans.reqByUser[xid]]) {
+            if (ids?.length === 1 && isAllowedItemId(ids[0])) return String(ids[0]);
+          }
+        }
+        return null;
       }
       function collectMissingDetails() {
+        let scans;
         const seen = new Set;
         const details = [];
         for (const svg of document.querySelectorAll("svg")) {
@@ -4503,8 +4542,8 @@
             }
           }
           if (!isMissing) continue;
-          let slotRoot = null;
-          let walker = svg.parentElement;
+          let slotRoot = missingRoleRoot(svg);
+          let walker = slotRoot ? null : svg.parentElement;
           for (let i = 0; i < 24 && walker && walker !== document.body; i++) {
             if (walker.querySelector('img[src*="/images/honors/"]') || walker.querySelector('[class*="badgeContainer"]') || walker.querySelector('button[class*="firefoxTouchFix"]')) {
               slotRoot = walker;
@@ -4526,14 +4565,7 @@
           slotRoot = slotRoot || svg.closest("li") || svg.parentElement;
           if (!slotRoot) continue;
           let memberName = null;
-          let xid = null;
-          for (const link of slotRoot.querySelectorAll('a[href*="profiles.php?XID="]')) {
-            const linkXid = xidFromHref(link.getAttribute("href"));
-            if (linkXid) {
-              xid = linkXid;
-              break;
-            }
-          }
+          const xid = directSlotXid(slotRoot);
           const honorImg = slotRoot.querySelector('img[src*="/images/honors/"]');
           const honorAlt = honorImg?.getAttribute("alt")?.trim();
           if (honorAlt && honorAlt.length >= 2 && honorAlt.length <= 40) {
@@ -4564,56 +4596,9 @@
           const dedupeKey = xid || memberName;
           if (seen.has(dedupeKey)) continue;
           seen.add(dedupeKey);
-          let itemName = null;
-          let resolvedItemId = null;
-          if (xid) {
-            const {missingByUser: missingByUser} = mergedScans();
-            const missingIds = missingByUser[xid];
-            if (missingIds?.length) {
-              resolvedItemId = String(missingIds[0]);
-            }
-          }
-          if (!resolvedItemId) {
-            resolvedItemId = directSlotItemId(slotRoot);
-          }
-          if (!resolvedItemId && xid) {
-            const {reqByUser: reqByUser} = mergedScans();
-            const ids = reqByUser[xid];
-            if (ids?.length === 1) {
-              resolvedItemId = String(ids[0]);
-            }
-          }
-          if (resolvedItemId) {
-            itemName = OC_ITEM_NAMES[resolvedItemId] || `Item #${resolvedItemId}`;
-          }
-          if (!itemName) {
-            for (const img of slotRoot.querySelectorAll('img[src*="/images/items/"]')) {
-              const id = itemIdFromSrc(img.getAttribute("src"));
-              if (!isAllowedItemId(id)) continue;
-              if (id) {
-                itemName = OC_ITEM_NAMES[id] || `Item #${id}`;
-                break;
-              }
-            }
-          }
-          if (!itemName) {
-            let itemWalker = svg.parentElement;
-            for (let i = 0; i < 8 && itemWalker && itemWalker !== slotRoot; i++) {
-              const img = itemWalker.querySelector('img[src*="/images/items/"]');
-              if (img) {
-                const id = itemIdFromSrc(img.getAttribute("src"));
-                itemName = id ? OC_ITEM_NAMES[id] || `Item #${id}` : null;
-                if (itemName) break;
-              }
-              const txt = textExcluding(itemWalker, svg).replace(/\s+/g, " ").trim();
-              if (txt && txt.length >= 2 && txt.length <= 60 && !/^(required|item|missing|not\s*provided|provided|\u2713|\u2717|\d+)$/i.test(txt) && !/^[a-z][a-z\s#-]*\d{1,3}%?$/i.test(txt)) {
-                itemName = txt;
-                break;
-              }
-              itemWalker = itemWalker.parentElement;
-            }
-          }
-          if (!itemName) itemName = "required item";
+          if (!scans) scans = mergedScans();
+          const resolvedItemId = resolveMissingRoleItem(slotRoot, xid, scans);
+          const itemName = OC_ITEM_NAMES[resolvedItemId] || "Check role in Torn";
           details.push({
             memberName: memberName,
             xid: xid,
@@ -4649,7 +4634,7 @@
       }
       function buildMissingListHTML(details) {
         if (!details.length) return "";
-        const rows = details.map(({memberName: memberName, xid: xid, itemName: itemName}) => `\n      <div class="fortie-oco-missing-row">\n        <span class="fortie-oco-missing-name">\n          ${memberName}${xid ? ` <small>[${xid}]</small>` : ""}\n        </span>\n        <span class="fortie-oco-missing-item">${itemName}</span>\n      </div>`).join("");
+        const rows = details.map(({memberName: memberName, xid: xid, itemName: itemName}) => `\n      <div class="fortie-oco-missing-row">\n        <span class="fortie-oco-missing-name">\n          ${escapeHtml(memberName)}${xid ? ` <small>[${xid}]</small>` : ""}\n        </span>\n        <span class="fortie-oco-missing-item">${escapeHtml(itemName)}</span>\n      </div>`).join("");
         return `<div class="fortie-oco-missing-list">${rows}</div>`;
       }
       function showItemAlert(details = []) {
@@ -4665,7 +4650,7 @@
         const footerNote = allMode ? `<div class="fortie-oco-missing-footer">Loan from Armory, purchase the item, or change their role.</div>` : "";
         const bd = document.createElement("div");
         bd.id = ITEM_ALERT_ID;
-        bd.innerHTML = `\n      <div class="fortie-oco-panel fortie-oco-card">\n        <div class="fortie-oco-header">\n          <div class="fortie-oco-header-left">\n            <svg width="18" height="18" viewBox="0 0 24 24" style="flex:0 0 auto;">\n              <path fill="var(--oco-red-2,#f25572)"\n                d="M12 3.2c.5 0 1 .27 1.26.74l9.2 16.32c.5.9-.15 2.04-1.26 2.04H2.8\n                   c-1.1 0-1.76-1.13-1.26-2.04l9.2-16.32c.26-.47.76-.74 1.26-.74Z"/>\n              <path fill="var(--oco-bg,#0f141c)" d="M11 9h2v6h-2zM11 17h2v2h-2z"/>\n            </svg>\n            <span>Missing OC Role Item${allMode && details.length > 1 ? `s (${details.length})` : ""}</span>\n          </div>\n          <button class="fortie-oco-btn icon" id="fortie-oco-item-gear" type="button" title="Settings">⚙</button>\n        </div>\n        <div class="${bodyClass}">\n          ${introText}\n          ${listHTML}\n          ${footerNote}\n        </div>\n        <div class="fortie-oco-actions centered">\n          <button class="fortie-oco-btn secondary" id="fortie-oco-item-dismiss" type="button">Dismiss</button>\n          <a class="fortie-oco-btn secondary" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=category&categoryName=Most%20Popular" target="_blank" rel="noopener">Item Market</a>\n          <a class="fortie-oco-btn primary" href="https://www.torn.com/factions.php?step=your#/tab=armoury&start=0&sub=utilities" target="_blank" rel="noopener">Faction Armory</a>\n        </div>\n      </div>`;
+        bd.innerHTML = `\n      <div class="fortie-oco-panel fortie-oco-card">\n        <div class="fortie-oco-header">\n          <div class="fortie-oco-header-left">\n            <svg width="18" height="18" viewBox="0 0 24 24" style="flex:0 0 auto;">\n              <path fill="var(--oco-red-2,#f25572)"\n                d="M12 3.2c.5 0 1 .27 1.26.74l9.2 16.32c.5.9-.15 2.04-1.26 2.04H2.8\n                   c-1.1 0-1.76-1.13-1.26-2.04l9.2-16.32c.26-.47.76-.74 1.26-.74Z"/>\n              <path fill="var(--oco-bg,#0f141c)" d="M11 9h2v6h-2zM11 17h2v2h-2z"/>\n            </svg>\n            <span>Missing OC Role Item${allMode && details.length > 1 ? `s (${details.length})` : ""}</span>\n          </div>\n          <button class="fortie-oco-btn icon" id="fortie-oco-item-gear" type="button" title="Settings">⚙</button>\n        </div>\n        <div class="${bodyClass}">\n          ${introText}\n          ${listHTML}\n          ${footerNote}<div style="text-align:center;font-size:10px;opacity:.75">T.E.S. v${SUITE.version} · OC item check 2</div>\n        </div>\n        <div class="fortie-oco-actions centered">\n          <button class="fortie-oco-btn secondary" id="fortie-oco-item-dismiss" type="button">Dismiss</button>\n          <a class="fortie-oco-btn secondary" href="https://www.torn.com/page.php?sid=ItemMarket#/market/view=category&categoryName=Most%20Popular" target="_blank" rel="noopener">Item Market</a>\n          <a class="fortie-oco-btn primary" href="https://www.torn.com/factions.php?step=your#/tab=armoury&start=0&sub=utilities" target="_blank" rel="noopener">Faction Armory</a>\n        </div>\n      </div>`;
         document.body.appendChild(bd);
         bd.querySelector("#fortie-oco-item-dismiss").onclick = () => {
           itmDismiss();
@@ -4683,7 +4668,7 @@
         if (!bd || getSettings().watchScope !== "all" || !details.length) return;
         const list = bd.querySelector(".fortie-oco-missing-list");
         if (list) {
-          const newHTML = details.map(({memberName: memberName, xid: xid, itemName: itemName}) => `\n        <div class="fortie-oco-missing-row">\n          <span class="fortie-oco-missing-name">\n            ${memberName}${xid ? ` <small>[${xid}]</small>` : ""}\n          </span>\n          <span class="fortie-oco-missing-item">${itemName}</span>\n        </div>`).join("");
+          const newHTML = details.map(({memberName: memberName, xid: xid, itemName: itemName}) => `\n        <div class="fortie-oco-missing-row">\n          <span class="fortie-oco-missing-name">\n            ${escapeHtml(memberName)}${xid ? ` <small>[${xid}]</small>` : ""}\n          </span>\n          <span class="fortie-oco-missing-item">${escapeHtml(itemName)}</span>\n        </div>`).join("");
           if (list.innerHTML !== newHTML) list.innerHTML = newHTML;
         }
         const title = bd.querySelector(".fortie-oco-header-left span:last-child");
